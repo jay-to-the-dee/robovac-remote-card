@@ -90,7 +90,7 @@ features:
 ```
 
 The drive pad is taller than Home Assistant's own rows. In a sections dashboard, give the
-tile `grid_options: rows: auto` (in the editor: **Layout** → height **Auto**), or the
+tile `grid_options: rows: auto` (in the card's YAML), or the
 rows below it get cut off. The single-row layout (`layout: row`) doesn't need this.
 
 In the tile card editor they're listed under **Add feature** as **RoboVac drive** and
