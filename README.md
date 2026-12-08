@@ -130,12 +130,13 @@ Keyboard shortcuts and game controllers are only on the full card.
   | Button | Action |
   |---|---|
   | Left stick or D-pad | Drive (hold) |
-  | Start / Options / Menu | Start, or pause while cleaning |
+  | Cross / A, or Start / Options / Menu | Start, or pause while cleaning |
+  | Triangle / Y | Next cleaning mode |
+  | Circle / B | Next suction level |
+  | Square / X | Locate |
   | Select / Share / View | Dock |
-  | Bottom face button (Cross / A) | Start |
-  | Right face button (Circle / B) | Pause |
-  | Left face button (Square / X) | Locate |
-  | Top face button (Triangle / Y) | Dock |
+
+  The selected mode and suction light up on the card straight away.
 
   Press any button after the page opens: browsers only reveal a controller to a page
   once it has been used. They also only let web pages use controllers over HTTPS, so

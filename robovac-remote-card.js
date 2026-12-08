@@ -23,10 +23,10 @@
 // on the page showing this card.
 //
 // Game controller (PlayStation, Xbox, or anything the browser maps to the
-// standard layout): left stick or D-pad drives; Start/Options/Menu starts or
-// pauses; Select/Share/View docks; face buttons by position: bottom
-// (Cross/A) start, right (Circle/B) pause, left (Square/X) locate, top
-// (Triangle/Y) dock. Browsers only expose controllers on HTTPS pages.
+// standard layout): left stick or D-pad drives; Cross/A and Start/Options/Menu
+// start or pause; Triangle/Y steps to the next cleaning mode; Circle/B steps
+// to the next suction; Square/X locates; Select/Share/View docks.
+// Browsers only expose controllers on HTTPS pages.
 //
 // The same file also adds two rows ("card features") for Home Assistant's own
 // tile card, so a single vacuum tile can carry the controls:
@@ -41,7 +41,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -81,8 +81,13 @@ const PAD = [
 
 // Standard Gamepad mapping: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
 // 12-15 D-pad up/down/left/right.
+// Standard layout: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
 // 8 Select/Share/View, 9 Start/Options/Menu.
-const PAD_ACTIONS = { 0: "start", 1: "pause", 2: "locate", 3: "dock", 8: "dock", 9: "start_pause" };
+const PAD_ACTIONS = { 0: "start_pause", 1: "next_fan", 2: "locate", 3: "next_mode", 8: "dock", 9: "start_pause" };
+// A mode or suction choice is shown (and stepped on from) for this long,
+// until the vacuum reports it. Some models only report mode and
+// suction while cleaning.
+const PENDING_MS = 5000;
 const PAD_DIRS = { 12: "forward", 13: "back", 14: "left", 15: "right" };
 const STICK_DEADZONE = 0.5;
 const GAMEPAD_OK = (() => {
@@ -146,6 +151,7 @@ class RoboVacRemoteCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._pendingTimer);
     window.removeEventListener("keydown", this._onKeyDown, true);
     window.removeEventListener("keyup", this._onKeyUp, true);
     window.removeEventListener("blur", this._onBlur);
@@ -280,15 +286,48 @@ class RoboVacRemoteCard extends HTMLElement {
   // 30C) only report them while cleaning.
   _showCurrent() {
     if (!this.shadowRoot || !this._actionMap) return;
-    const st = this._stateObj();
-    const attrs = (st && st.attributes) || {};
-    const mode = norm(attrs.mode);
-    const fan = norm(attrs.fan_speed);
+    const cur = { mode: this._currentName("mode"), fan: this._currentName("fan") };
     for (const [name, a] of Object.entries(this._actionMap)) {
       if (!a.mode && !a.fan) continue;
       const btn = this.shadowRoot.querySelector(`button[data-name="${name}"]`);
-      if (btn) btn.classList.toggle("current", a.mode ? a.mode === mode : norm(a.fan) === fan);
+      if (btn) btn.classList.toggle("current", name === cur[a.mode ? "mode" : "fan"]);
     }
+  }
+
+  // Button names of the cleaning modes ("mode") or suction levels ("fan"), in order.
+  _choices(kind) {
+    return Object.keys(this._actionMap || {}).filter((n) => (kind === "mode" ? this._actionMap[n].mode : this._actionMap[n].fan));
+  }
+
+  // The selected mode or suction button: a recent controller choice, else what
+  // the vacuum reports.
+  _currentName(kind) {
+    const p = this._pending && this._pending[kind];
+    if (p && Date.now() - p.t < PENDING_MS) return p.name;
+    const st = this._stateObj();
+    const attrs = (st && st.attributes) || {};
+    const value = norm(kind === "mode" ? attrs.mode : attrs.fan_speed);
+    return this._choices(kind).find((n) => {
+      const a = this._actionMap[n];
+      return kind === "mode" ? a.mode === value : norm(a.fan) === value;
+    });
+  }
+
+  // Step to the next cleaning mode or suction level, wrapping round.
+  _cycle(kind) {
+    const names = this._choices(kind);
+    if (!names.length) return;
+    const i = names.indexOf(this._currentName(kind));
+    const next = names[(i + 1) % names.length]; // nothing selected: the first
+    this._action(next);
+  }
+
+  // Show a mode/suction choice straight away, before the vacuum reports it.
+  _setPending(kind, name) {
+    this._pending = { ...(this._pending || {}), [kind]: { name, t: Date.now() } };
+    clearTimeout(this._pendingTimer);
+    this._pendingTimer = setTimeout(() => this._showCurrent(), PENDING_MS + 50);
+    this._showCurrent();
   }
 
   // Poll connected controllers once per frame while this card is on screen.
@@ -348,12 +387,15 @@ class RoboVacRemoteCard extends HTMLElement {
   }
 
   _action(name) {
+    if (name === "next_mode" || name === "next_fan") return this._cycle(name === "next_mode" ? "mode" : "fan");
     if (name === "start_pause") {
       const st = this._stateObj();
       name = st && st.state === "cleaning" ? "pause" : "start";
     }
     const a = this._actionMap && this._actionMap[name];
-    if (a) this._call(a.service, a.data);
+    if (!a) return;
+    this._call(a.service, a.data);
+    if (a.mode || a.fan) this._setPending(a.mode ? "mode" : "fan", name);
   }
 
   _start(dir, source) {
