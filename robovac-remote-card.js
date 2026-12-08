@@ -12,6 +12,11 @@
 //   # repeat_ms: 400       how often a held arrow re-sends its direction
 //   # modes: [auto, edge, small_room, spot]
 //   # fan_speeds: [...]    defaults to the entity's fan_speed_list, minus "No suction"
+//   # battery_entity: sensor.robovac_battery   found on the vacuum's device if not set
+//   # error_entity: sensor.robovac_error       (false hides either one)
+//
+// The top line shows the vacuum's state and battery. On an error it shows the
+// reason instead, from the integration's error sensor.
 //
 // Many models move for about a second per direction command, so while an
 // arrow is held the command is re-sent every `repeat_ms` milliseconds.
@@ -43,7 +48,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -100,6 +105,15 @@ const GAMEPAD_OK = (() => {
   }
 })();
 
+// Error sensor values that mean "no error".
+const NO_ERROR = new Set(["", "noerror", "none", "0", "unknown", "unavailable"]);
+
+const batteryIcon = (level, charging) => {
+  const r = Math.max(0, Math.min(100, Math.round(level / 10) * 10));
+  if (charging) return r === 0 ? "mdi:battery-charging-outline" : `mdi:battery-charging-${r}`;
+  return r === 100 ? "mdi:battery" : r === 0 ? "mdi:battery-outline" : `mdi:battery-${r}`;
+};
+
 const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[\s_-]/g, "");
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -125,6 +139,7 @@ class RoboVacRemoteCard extends HTMLElement {
     // Suction buttons come from the entity, so render again once it is known.
     if (this._fanKey() !== this._renderedFans) this._render();
     else this._showCurrent();
+    this._showStatus();
     const st = this._stateObj();
     const state = st && st.state;
     if (this._lastState !== undefined && state === "error" && this._lastState !== "error") this._buzz();
@@ -169,7 +184,7 @@ class RoboVacRemoteCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 9;
+    return 10;
   }
 
   getGridOptions() {
@@ -207,6 +222,54 @@ class RoboVacRemoteCard extends HTMLElement {
 
   _stateObj() {
     return this._hass && this._config ? (this._hass.states || {})[this._config.entity] : undefined;
+  }
+
+  // The battery and error sensors: from the config, else the vacuum's device.
+  _sensors() {
+    const hass = this._hass;
+    const ents = (hass && hass.entities) || {};
+    const vac = ents[this._config.entity];
+    const pick = (key, test) => {
+      if (this._config[key] !== undefined) return this._config[key] || null;
+      if (!vac || !vac.device_id) return null;
+      return Object.keys(ents).find((id) => {
+        const st = hass.states[id];
+        return id.startsWith("sensor.") && ents[id].device_id === vac.device_id && st && test(id, st);
+      }) || null;
+    };
+    return {
+      battery: pick("battery_entity", (id, st) => st.attributes.device_class === "battery"),
+      error: pick("error_entity", (id) => /error/i.test(id)),
+    };
+  }
+
+  // State (or the error reason) and battery, on the card's top line.
+  _showStatus() {
+    if (!this.shadowRoot || !this._hass) return;
+    const line = this.shadowRoot.querySelector(".status");
+    if (!line) return;
+    const hass = this._hass;
+    const st = this._stateObj();
+    const fmt = (s) => (hass.formatEntityState ? hass.formatEntityState(s) : s.state);
+    const sensors = this._sensors();
+    const isError = !!st && st.state === "error";
+    let text = st ? fmt(st) : "";
+    if (isError && sensors.error) {
+      const es = hass.states[sensors.error];
+      if (es && !NO_ERROR.has(norm(es.state))) text = es.state;
+    }
+    line.classList.toggle("error", isError);
+    line.querySelector(".state-text").textContent = text;
+
+    const bs = sensors.battery && hass.states[sensors.battery];
+    const level = bs ? parseFloat(bs.state) : NaN;
+    const battery = line.querySelector(".battery");
+    battery.hidden = isNaN(level);
+    if (!isNaN(level)) {
+      battery.querySelector("ha-icon").setAttribute("icon", batteryIcon(level, !!st && st.state === "docked" && level < 100));
+      battery.querySelector("span").textContent = fmt(bs);
+      battery.classList.toggle("low", level <= 20);
+    }
   }
 
   _fanSpeeds() {
@@ -267,6 +330,18 @@ class RoboVacRemoteCard extends HTMLElement {
         ha-card { padding: 12px; }
         .grid { display: grid; gap: 8px; }
         .pad { grid-template-columns: repeat(3, 1fr); }
+        .status {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          margin: 0 2px 12px; min-height: 24px; font-size: 14px; color: var(--secondary-text-color);
+        }
+        .status > span { display: flex; align-items: center; gap: 4px; min-width: 0; }
+        .state-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .status ha-icon { --mdc-icon-size: 20px; flex: none; }
+        .status .alert { display: none; }
+        .status.error .state { color: var(--error-color); font-weight: 500; }
+        .status.error .alert { display: inline-flex; }
+        .battery.low { color: var(--warning-color); }
+        .battery[hidden] { display: none; }
         .basic { grid-template-columns: repeat(4, 1fr); }
         h3 { margin: 16px 2px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
         button {
@@ -299,6 +374,7 @@ class RoboVacRemoteCard extends HTMLElement {
         }
       </style>
       <ha-card>
+        <div class="status"><span class="state"><ha-icon class="alert" icon="mdi:alert-circle"></ha-icon><span class="state-text"></span></span><span class="battery" title="Battery" hidden><ha-icon icon="mdi:battery"></ha-icon><span></span></span></div>
         ${top}${modes}${suction}
       </ha-card>`;
 
@@ -323,6 +399,7 @@ class RoboVacRemoteCard extends HTMLElement {
       }
     });
     this._showCurrent();
+    this._showStatus();
   }
 
   // Highlight the current cleaning mode and suction. Some models (e.g. the

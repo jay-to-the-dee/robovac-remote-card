@@ -57,6 +57,8 @@ entity: vacuum.robovac
 | `repeat_ms` | `400` | How often a held arrow re-sends its direction, in milliseconds. |
 | `modes` | `[auto, edge, small_room, spot]` | Cleaning mode buttons, in order. Leave out modes your model doesn't support. |
 | `fan_speeds` | the entity's `fan_speed_list` | Suction buttons. "No suction" is left out by default. |
+| `battery_entity` | found on the vacuum's device | Battery sensor shown on the top line. `false` hides it. |
+| `error_entity` | found on the vacuum's device | Error sensor whose text is shown when the vacuum reports an error. `false` shows just "Error". |
 
 ## Tile card rows
 
@@ -144,8 +146,11 @@ Keyboard shortcuts and game controllers are only on the full card.
   Press any button after the page opens: browsers only reveal a controller to a page
   once it has been used. They also only let web pages use controllers over HTTPS, so
   Home Assistant needs to be reached over HTTPS for this.
-- **Errors:** if the vacuum reports an error while the card is on screen, the phone
-  vibrates briefly (if **Vibrate** is on in your Home Assistant profile).
+- **Status:** the top line shows the vacuum's state and battery. On an error it shows
+  the reason instead, such as "Wheel stuck", and the phone vibrates briefly if the card
+  is on screen (with **Vibrate** on in your Home Assistant profile). The integration
+  refreshes its error sensor about once a minute, so the reason can take a moment to
+  replace "Error".
 - While cleaning, the current mode and suction are highlighted. Some models only report
   them while cleaning.
 
