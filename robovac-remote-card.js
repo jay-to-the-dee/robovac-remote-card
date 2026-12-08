@@ -17,8 +17,8 @@
 // arrow is held the command is re-sent every `repeat_ms` milliseconds.
 //
 // Keyboard (only while the card is on screen; ignored in text fields/dialogs):
-//   arrows drive, Enter start, Space pause, L locate, D dock,
-//   A auto, E edge, R small room, S spot, 1-9 suction.
+//   arrows or W A S D drive, Enter start, Space pause, L locate, H dock,
+//   Q auto, E edge, R small room, F spot, 1-9 suction.
 // A, E and D replace Home Assistant's own shortcuts for those keys, but only
 // on the page showing this card.
 //
@@ -39,32 +39,33 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.2.2";
+const VERSION = "1.3.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
 const DIRS = {
-  forward: { icon: "mdi:arrow-up-bold", label: "Forward", key: "ArrowUp" },
-  back: { icon: "mdi:arrow-down-bold", label: "Back", key: "ArrowDown" },
-  left: { icon: "mdi:arrow-left-bold", label: "Left", key: "ArrowLeft" },
-  right: { icon: "mdi:arrow-right-bold", label: "Right", key: "ArrowRight" },
+  forward: { icon: "mdi:arrow-up-bold", label: "Forward", key: "ArrowUp", alt: "w" },
+  back: { icon: "mdi:arrow-down-bold", label: "Back", key: "ArrowDown", alt: "s" },
+  left: { icon: "mdi:arrow-left-bold", label: "Left", key: "ArrowLeft", alt: "a" },
+  right: { icon: "mdi:arrow-right-bold", label: "Right", key: "ArrowRight", alt: "d" },
 };
 const KEY_TO_DIR = Object.fromEntries(
-  Object.entries(DIRS).map(([dir, d]) => [d.key, dir])
+  Object.entries(DIRS).flatMap(([dir, d]) => [[d.key, dir], [d.alt, dir]])
 );
+const ARROW_GLYPH = { forward: "↑", back: "↓", left: "←", right: "→" };
 
 // `key` is KeyboardEvent.key (lower case for letters); `cap` is the keycap.
 const BASIC = {
   start: { icon: "mdi:play", label: "Start", service: "start", key: "Enter", cap: "Enter" },
   pause: { icon: "mdi:pause", label: "Pause", service: "pause", key: " ", cap: "Space" },
   locate: { icon: "mdi:map-marker-radius", label: "Locate", service: "locate", key: "l", cap: "L" },
-  dock: { icon: "mdi:home-import-outline", label: "Dock", service: "return_to_base", key: "d", cap: "D" },
+  dock: { icon: "mdi:home-import-outline", label: "Dock", service: "return_to_base", key: "h", cap: "H" },
 };
 const MODE_DEFS = {
-  auto: { icon: "mdi:robot-vacuum", label: "Auto", service: "send_command", data: { command: "autoClean" }, key: "a", cap: "A", mode: "auto" },
+  auto: { icon: "mdi:robot-vacuum", label: "Auto", service: "send_command", data: { command: "autoClean" }, key: "q", cap: "Q", mode: "auto" },
   edge: { icon: "mdi:border-outside", label: "Edge", service: "send_command", data: { command: "edgeClean" }, key: "e", cap: "E", mode: "edge" },
   small_room: { icon: "mdi:floor-plan", label: "Small room", service: "send_command", data: { command: "smallRoomClean" }, key: "r", cap: "R", mode: "smallroom" },
-  spot: { icon: "mdi:target", label: "Spot", service: "clean_spot", key: "s", cap: "S", mode: "spot" },
+  spot: { icon: "mdi:target", label: "Spot", service: "clean_spot", key: "f", cap: "F", mode: "spot" },
 };
 const DEFAULT_MODES = ["auto", "edge", "small_room", "spot"];
 const FAN_ICONS = ["mdi:fan-speed-1", "mdi:fan-speed-2", "mdi:fan-speed-3"];
@@ -182,7 +183,7 @@ class RoboVacRemoteCard extends HTMLElement {
 
   _button(kind, name) {
     const d = kind === "dir" ? DIRS[name] : this._actionMap[name];
-    const tip = kind === "dir" ? `${d.label} (hold, or arrow key)` : `${d.label} (${d.cap})`;
+    const tip = kind === "dir" ? `${d.label} (hold, or ${ARROW_GLYPH[name]} / ${d.alt.toUpperCase()})` : `${d.label} (${d.cap})`;
     const cap = kind === "dir" ? "" : `<kbd>${esc(d.cap)}</kbd>`;
     return `<button class="${kind}" data-kind="${kind}" data-name="${name}" title="${esc(tip)}">
       ${cap}<ha-icon icon="${d.icon}"></ha-icon><span>${esc(d.label)}</span></button>`;

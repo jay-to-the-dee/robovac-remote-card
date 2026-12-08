@@ -115,10 +115,10 @@ Keyboard shortcuts and game controllers are only on the full card.
 
   | Key | Action |
   |---|---|
-  | Arrow keys | Drive (hold) |
+  | Arrow keys or W A S D | Drive (hold) |
   | Enter / Space | Start / Pause |
-  | L / D | Locate / Dock |
-  | A / E / R / S | Auto / Edge / Small room / Spot |
+  | L / H | Locate / Dock (home) |
+  | Q / E / R / F | Auto / Edge / Small room / Spot |
   | 1–9 | Suction, in the order shown |
 
   On the page showing the card, A, E and D are used by the card instead of Home
