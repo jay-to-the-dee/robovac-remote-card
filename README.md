@@ -1,7 +1,8 @@
 # RoboVac Remote Card
 
 A Home Assistant dashboard card for driving a Eufy RoboVac by hand and switching its
-cleaning mode and suction. It works with touch, mouse, keyboard and game controllers.
+cleaning mode and suction. It works with touch, a mouse or touchpad, a keyboard, and
+game controllers such as PlayStation and Xbox pads.
 
 It also adds **drive** and **cleaning mode** rows to Home Assistant's own tile card, so
 one vacuum tile can carry all the controls (see [Tile card rows](#tile-card-rows)).
@@ -139,6 +140,10 @@ Keyboard shortcuts and game controllers are only on the full card.
   | Select / Share / View | Dock |
 
   The selected mode and suction light up on the card straight away.
+
+  Tested with a PS4 DualShock 4 in Chrome and Firefox. PS5 DualSense and Xbox
+  controllers use the same button layout in browsers, so they should work the same.
+  If you try one, please open an issue to say how it went.
 
   If the vacuum reports an error while the card is on screen, the controller gives a
   short double rumble (Chrome and Edge support controller rumble).
