@@ -39,7 +39,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -452,6 +452,11 @@ const FEATURE_STYLE = `
     background-color: var(--feature-color, var(--state-icon-color, var(--primary-color))); opacity: 1;
   }
   button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Drive pad layouts: one grid row per --feature-height. */
+  .pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: var(--feature-height, 42px); gap: var(--feature-button-spacing, 12px) var(--feature-button-spacing, 12px); }
+  .pad button { height: auto; }
+  .pad .gap { visibility: hidden; }
 `;
 
 const featureEntity = (el) =>
@@ -479,11 +484,6 @@ class RoboVacFeatureBase extends HTMLElement {
       .callService("vacuum", service, { entity_id: id, ...(data || {}) })
       .catch((err) => console.warn(`${this.localName}:`, err));
   }
-  _ensureRoot(html) {
-    if (this.shadowRoot) return false;
-    this.attachShadow({ mode: "open" }).innerHTML = `<style>${FEATURE_STYLE}</style>${html}`;
-    return true;
-  }
   _update() {}
 }
 
@@ -493,15 +493,26 @@ class RoboVacDriveFeature extends RoboVacFeatureBase {
 
   setConfig(config) {
     if (!config) throw new Error("Invalid configuration");
-    this._config = { repeat_ms: 400, ...config };
+    if (config.layout && !["keys", "cross", "row"].includes(config.layout)) {
+      throw new Error(`Unknown layout: ${config.layout} (use keys, cross or row)`);
+    }
+    this._config = { repeat_ms: 400, layout: "keys", ...config };
     this._render();
   }
 
   _render() {
-    const order = ["left", "forward", "back", "right"];
-    this._ensureRoot(`<div class="row">${order
-      .map((d) => `<button data-dir="${d}" title="${DIRS[d].label} (hold)" aria-label="${DIRS[d].label}"><ha-icon icon="${DIRS[d].icon}"></ha-icon></button>`)
-      .join("")}</div>`);
+    // layout "keys" (default): ↑ above ← ↓ →, like a keyboard's arrow keys.
+    // layout "cross": ↑ / ← → / ↓.  layout "row": ← ↑ ↓ → in one row.
+    const layout = (this._config && this._config.layout) || "keys";
+    const btn = (d) => `<button data-dir="${d}" title="${DIRS[d].label} (hold)" aria-label="${DIRS[d].label}"><ha-icon icon="${DIRS[d].icon}"></ha-icon></button>`;
+    const gap = '<div class="gap"></div>';
+    let html;
+    if (layout === "row") html = `<div class="row">${["left", "forward", "back", "right"].map(btn).join("")}</div>`;
+    else if (layout === "cross") html = `<div class="pad">${gap}${btn("forward")}${gap}${btn("left")}${gap}${btn("right")}${gap}${btn("back")}${gap}</div>`;
+    else html = `<div class="pad">${gap}${btn("forward")}${gap}${btn("left")}${btn("back")}${btn("right")}</div>`;
+    if (this.shadowRoot) this._stop();
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${FEATURE_STYLE}</style>${html}`;
     this.shadowRoot.querySelectorAll("button").forEach((btn) => {
       const dir = btn.dataset.dir;
       btn.addEventListener("contextmenu", (e) => e.preventDefault());

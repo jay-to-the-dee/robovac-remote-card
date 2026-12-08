@@ -62,8 +62,9 @@ entity: vacuum.robovac
 
 The same file adds two rows ("features") for Home Assistant's built-in **tile card**:
 
-- **RoboVac drive**: ← ↑ ↓ → arrows. Press and hold to keep driving, as on the full
-  card. A focused arrow also drives while Enter or Space is held.
+- **RoboVac drive**: arrows laid out like a keyboard's arrow keys (↑ above ← ↓ →),
+  or as a cross or a single row. Press and hold to keep driving, as on the full card.
+  A focused arrow also drives while Enter or Space is held.
 - **RoboVac cleaning mode**: Auto, Edge, Small room and Spot. The current mode is
   highlighted while cleaning.
 
@@ -78,6 +79,8 @@ tile still opens Home Assistant's vacuum dialog:
 ```yaml
 type: tile
 entity: vacuum.robovac
+grid_options:
+  rows: auto        # let the tile grow to fit the drive pad
 features:
   - type: vacuum-commands
     commands: [start_pause, stop, clean_spot, locate, return_home]
@@ -86,11 +89,16 @@ features:
   - type: vacuum-fan-speed
 ```
 
+The drive pad is taller than Home Assistant's own rows. In a sections dashboard, give the
+tile `grid_options: rows: auto` (in the editor: **Layout** → height **Auto**), or the
+rows below it get cut off. The single-row layout (`layout: row`) doesn't need this.
+
 In the tile card editor they're listed under **Add feature** as **RoboVac drive** and
 **RoboVac cleaning mode**.
 
 | Row | Option | Default | Description |
 |---|---|---|---|
+| `robovac-drive-feature` | `layout` | `keys` | `keys`: ↑ above ← ↓ → (two rows). `cross`: ↑ / ← → / ↓ (three rows). `row`: ← ↑ ↓ → in one row. |
 | `robovac-drive-feature` | `repeat_ms` | `400` | How often a held arrow re-sends its direction. |
 | `robovac-mode-feature` | `modes` | `[auto, edge, small_room, spot]` | Which modes to show, in order. |
 | `robovac-mode-feature` | `labels` | `false` | Show the mode names next to the icons. |
