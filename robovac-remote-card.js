@@ -39,7 +39,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.2.1";
+const VERSION = "1.2.2";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -208,9 +208,6 @@ class RoboVacRemoteCard extends HTMLElement {
     const suction = fanNames.length
       ? `<h3>Suction</h3><div class="grid" style="grid-template-columns: repeat(${Math.min(fanNames.length, 4)}, 1fr)">${fanNames.map((n) => this._button("action", n)).join("")}</div>`
       : "";
-    const hints = [];
-    if (this._config.drive) hints.push("Hold an arrow (or arrow key) to keep driving.");
-    if (fanNames.length) hints.push("Mode and suction are highlighted while cleaning.");
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -247,11 +244,9 @@ class RoboVacRemoteCard extends HTMLElement {
         @media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
           kbd { display: none; }
         }
-        .hint { margin-top: 10px; font-size: 12px; color: var(--secondary-text-color); text-align: center; }
       </style>
       <ha-card>
         ${top}${modes}${suction}
-        ${hints.length ? `<div class="hint">${hints.join(" ")}</div>` : ""}
       </ha-card>`;
 
     this.shadowRoot.querySelectorAll("button").forEach((btn) => {
