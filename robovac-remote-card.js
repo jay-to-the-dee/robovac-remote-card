@@ -1,0 +1,419 @@
+// RoboVac remote card: hold-to-drive pad, cleaning modes and suction, with
+// keyboard shortcuts and game controller support.
+//
+// https://github.com/jay-to-the-dee/robovac-remote-card
+// For the Eufy RoboVac integration (https://github.com/damacus/robovac).
+// Add it to a dashboard with:
+//
+//   type: custom:robovac-remote-card
+//   entity: vacuum.robovac
+//   # Optional:
+//   # drive: true          show the drive arrows (needs the "direction" command)
+//   # repeat_ms: 400       how often a held arrow re-sends its direction
+//   # modes: [auto, edge, small_room, spot]
+//   # fan_speeds: [...]    defaults to the entity's fan_speed_list, minus "No suction"
+//
+// Many models move for about a second per direction command, so while an
+// arrow is held the command is re-sent every `repeat_ms` milliseconds.
+//
+// Keyboard (only while the card is on screen; ignored in text fields/dialogs):
+//   arrows drive, Enter start, Space pause, L locate, D dock,
+//   A auto, E edge, R small room, S spot, 1-9 suction.
+// A, E and D replace Home Assistant's own shortcuts for those keys, but only
+// on the page showing this card.
+//
+// Game controller (standard mapping, e.g. PS4/PS5 over Bluetooth): left stick
+// or D-pad drives; Cross/A start, Circle/B pause, Square/X locate,
+// Triangle/Y dock. Browsers only expose controllers on HTTPS pages.
+
+const CARD_TAG = "robovac-remote-card";
+const VERSION = "1.0.0";
+
+const DIRS = {
+  forward: { icon: "mdi:arrow-up-bold", label: "Forward", key: "ArrowUp" },
+  back: { icon: "mdi:arrow-down-bold", label: "Back", key: "ArrowDown" },
+  left: { icon: "mdi:arrow-left-bold", label: "Left", key: "ArrowLeft" },
+  right: { icon: "mdi:arrow-right-bold", label: "Right", key: "ArrowRight" },
+};
+const KEY_TO_DIR = Object.fromEntries(
+  Object.entries(DIRS).map(([dir, d]) => [d.key, dir])
+);
+
+// `key` is KeyboardEvent.key (lower case for letters); `cap` is the keycap.
+const BASIC = {
+  start: { icon: "mdi:play", label: "Start", service: "start", key: "Enter", cap: "Enter" },
+  pause: { icon: "mdi:pause", label: "Pause", service: "pause", key: " ", cap: "Space" },
+  locate: { icon: "mdi:map-marker-radius", label: "Locate", service: "locate", key: "l", cap: "L" },
+  dock: { icon: "mdi:home-import-outline", label: "Dock", service: "return_to_base", key: "d", cap: "D" },
+};
+const MODE_DEFS = {
+  auto: { icon: "mdi:robot-vacuum", label: "Auto", service: "send_command", data: { command: "autoClean" }, key: "a", cap: "A", mode: "auto" },
+  edge: { icon: "mdi:border-outside", label: "Edge", service: "send_command", data: { command: "edgeClean" }, key: "e", cap: "E", mode: "edge" },
+  small_room: { icon: "mdi:floor-plan", label: "Small room", service: "send_command", data: { command: "smallRoomClean" }, key: "r", cap: "R", mode: "smallroom" },
+  spot: { icon: "mdi:target", label: "Spot", service: "clean_spot", key: "s", cap: "S", mode: "spot" },
+};
+const DEFAULT_MODES = ["auto", "edge", "small_room", "spot"];
+const FAN_ICONS = ["mdi:fan-speed-1", "mdi:fan-speed-2", "mdi:fan-speed-3"];
+
+// Drive pad, 3×3; null is an empty cell.
+const PAD = [
+  ["action", "start"], ["dir", "forward"], ["action", "locate"],
+  ["dir", "left"], ["action", "pause"], ["dir", "right"],
+  null, ["dir", "back"], ["action", "dock"],
+];
+
+// Standard Gamepad mapping: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
+// 12-15 D-pad up/down/left/right.
+const PAD_ACTIONS = { 0: "start", 1: "pause", 2: "locate", 3: "dock" };
+const PAD_DIRS = { 12: "forward", 13: "back", 14: "left", 15: "right" };
+const STICK_DEADZONE = 0.5;
+const GAMEPAD_OK = (() => {
+  try {
+    return window.isSecureContext && typeof navigator.getGamepads === "function";
+  } catch (e) {
+    return false;
+  }
+})();
+
+const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[\s_-]/g, "");
+const esc = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+class RoboVacRemoteCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const entity = Object.keys((hass && hass.states) || {}).find((id) => id.startsWith("vacuum."));
+    return { entity: entity || "vacuum.robovac" };
+  }
+
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("entity is required");
+    const modes = config.modes || DEFAULT_MODES;
+    const unknown = modes.filter((m) => !MODE_DEFS[m]);
+    if (unknown.length) throw new Error(`Unknown mode(s): ${unknown.join(", ")}`);
+    this._config = { repeat_ms: 400, drive: true, ...config, modes };
+    this._renderedFans = null;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    // Suction buttons come from the entity, so render again once it is known.
+    if (this._fanKey() !== this._renderedFans) this._render();
+    else this._showCurrent();
+  }
+
+  getCardSize() {
+    return 9;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  connectedCallback() {
+    this._onKeyDown = (e) => this._keyDown(e);
+    this._onKeyUp = (e) => this._keyUp(e);
+    this._onBlur = () => this._stop();
+    // Capture phase on window runs before Home Assistant's own shortcuts.
+    window.addEventListener("keydown", this._onKeyDown, true);
+    window.addEventListener("keyup", this._onKeyUp, true);
+    window.addEventListener("blur", this._onBlur);
+    document.addEventListener("visibilitychange", this._onBlur);
+    if (GAMEPAD_OK) {
+      this._padPressed = {};
+      this._onPadConnect = () => this._pollPads();
+      window.addEventListener("gamepadconnected", this._onPadConnect);
+      this._pollPads();
+    }
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("keydown", this._onKeyDown, true);
+    window.removeEventListener("keyup", this._onKeyUp, true);
+    window.removeEventListener("blur", this._onBlur);
+    document.removeEventListener("visibilitychange", this._onBlur);
+    if (this._onPadConnect) window.removeEventListener("gamepadconnected", this._onPadConnect);
+    if (this._padFrame) cancelAnimationFrame(this._padFrame);
+    this._padFrame = null;
+    this._stop();
+  }
+
+  _stateObj() {
+    return this._hass && this._config ? (this._hass.states || {})[this._config.entity] : undefined;
+  }
+
+  _fanSpeeds() {
+    if (this._config.fan_speeds) return this._config.fan_speeds;
+    const st = this._stateObj();
+    const list = (st && st.attributes && st.attributes.fan_speed_list) || [];
+    return list.filter((f) => norm(f) !== "nosuction");
+  }
+
+  _fanKey() {
+    return this._config ? JSON.stringify(this._fanSpeeds()) : null;
+  }
+
+  // All buttons that run a service, by name.
+  _actions() {
+    const actions = { ...BASIC };
+    for (const m of this._config.modes) actions[m] = MODE_DEFS[m];
+    this._fanSpeeds().slice(0, 9).forEach((fan, i) => {
+      actions[`fan_${i}`] = {
+        icon: FAN_ICONS[i] || "mdi:fan", label: fan, service: "set_fan_speed",
+        data: { fan_speed: fan }, key: String(i + 1), cap: String(i + 1), fan,
+      };
+    });
+    return actions;
+  }
+
+  _button(kind, name) {
+    const d = kind === "dir" ? DIRS[name] : this._actionMap[name];
+    const tip = kind === "dir" ? `${d.label} (hold, or arrow key)` : `${d.label} (${d.cap})`;
+    const cap = kind === "dir" ? "" : `<kbd>${esc(d.cap)}</kbd>`;
+    return `<button class="${kind}" data-kind="${kind}" data-name="${name}" title="${esc(tip)}">
+      ${cap}<ha-icon icon="${d.icon}"></ha-icon><span>${esc(d.label)}</span></button>`;
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._stop();
+    this._actionMap = this._actions();
+    this._keyMap = Object.fromEntries(
+      Object.entries(this._actionMap).map(([name, a]) => [a.key, name])
+    );
+    this._renderedFans = this._fanKey();
+
+    const top = this._config.drive
+      ? `<div class="grid pad">${PAD.map((c) => (c ? this._button(...c) : "<div></div>")).join("")}</div>`
+      : `<div class="grid basic">${Object.keys(BASIC).map((n) => this._button("action", n)).join("")}</div>`;
+    const modes = this._config.modes.length
+      ? `<h3>Cleaning mode</h3><div class="grid" style="grid-template-columns: repeat(${this._config.modes.length}, 1fr)">${this._config.modes.map((n) => this._button("action", n)).join("")}</div>`
+      : "";
+    const fanNames = Object.keys(this._actionMap).filter((n) => n.startsWith("fan_"));
+    const suction = fanNames.length
+      ? `<h3>Suction</h3><div class="grid" style="grid-template-columns: repeat(${Math.min(fanNames.length, 4)}, 1fr)">${fanNames.map((n) => this._button("action", n)).join("")}</div>`
+      : "";
+    const hints = [];
+    if (this._config.drive) hints.push("Hold an arrow (or arrow key) to keep driving.");
+    if (fanNames.length) hints.push("Mode and suction are highlighted while cleaning.");
+    if (GAMEPAD_OK) hints.push("Controller: stick or D-pad drives; Cross start, Circle pause, Square locate, Triangle dock.");
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { padding: 12px; }
+        .grid { display: grid; gap: 8px; }
+        .pad { grid-template-columns: repeat(3, 1fr); }
+        .basic { grid-template-columns: repeat(4, 1fr); }
+        h3 { margin: 16px 2px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+        button {
+          position: relative;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 4px; min-height: 64px; padding: 6px 4px; border-radius: 12px; cursor: pointer;
+          border: 1px solid var(--divider-color);
+          background: var(--secondary-background-color);
+          color: var(--primary-text-color); font: inherit; font-size: 13px; line-height: 1.2;
+          touch-action: none; user-select: none; -webkit-user-select: none;
+          -webkit-touch-callout: none;
+        }
+        .pad button { min-height: 72px; }
+        button.dir { background: var(--card-background-color); }
+        button.dir ha-icon { --mdc-icon-size: 32px; color: var(--primary-color); }
+        button.active, button.current { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+        button.active ha-icon, button.current ha-icon { color: var(--text-primary-color, #fff); }
+        button:active:not(.dir) { filter: brightness(0.9); }
+        /* Keyboard shortcut keycaps: hidden on phones (narrow, or short and touch-only). */
+        kbd {
+          position: absolute; top: 5px; right: 5px;
+          min-width: 1.6em; padding: 1px 5px; border-radius: 5px;
+          font: 600 11px/1.4 var(--code-font-family, monospace); text-align: center;
+          color: var(--secondary-text-color);
+          border: 1px solid var(--divider-color); border-bottom-width: 2px;
+          background: var(--card-background-color);
+        }
+        @media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+          kbd { display: none; }
+        }
+        .hint { margin-top: 10px; font-size: 12px; color: var(--secondary-text-color); text-align: center; }
+      </style>
+      <ha-card>
+        ${top}${modes}${suction}
+        ${hints.length ? `<div class="hint">${hints.join(" ")}</div>` : ""}
+      </ha-card>`;
+
+    this.shadowRoot.querySelectorAll("button").forEach((btn) => {
+      const { kind, name } = btn.dataset;
+      btn.addEventListener("contextmenu", (e) => e.preventDefault());
+      if (kind === "dir") {
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
+          this._start(name, "pointer");
+        });
+        for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
+          btn.addEventListener(ev, () => this._stop(name));
+        }
+      } else {
+        btn.addEventListener("click", () => {
+          // Don't keep focus, or Space/Enter would also "click" this button.
+          if (btn.blur) btn.blur();
+          this._action(name);
+        });
+      }
+    });
+    this._showCurrent();
+  }
+
+  // Highlight the current cleaning mode and suction. Some models (e.g. the
+  // 30C) only report them while cleaning.
+  _showCurrent() {
+    if (!this.shadowRoot || !this._actionMap) return;
+    const st = this._stateObj();
+    const attrs = (st && st.attributes) || {};
+    const mode = norm(attrs.mode);
+    const fan = norm(attrs.fan_speed);
+    for (const [name, a] of Object.entries(this._actionMap)) {
+      if (!a.mode && !a.fan) continue;
+      const btn = this.shadowRoot.querySelector(`button[data-name="${name}"]`);
+      if (btn) btn.classList.toggle("current", a.mode ? a.mode === mode : norm(a.fan) === fan);
+    }
+  }
+
+  // Poll connected controllers once per frame while this card is on screen.
+  _pollPads() {
+    if (this._padFrame || !this.isConnected) return;
+    const tick = () => {
+      this._padFrame = null;
+      if (!this.isConnected) return;
+      let pads = [];
+      try {
+        pads = Array.from(navigator.getGamepads()).filter(Boolean);
+      } catch (e) {
+        return;
+      }
+      if (!pads.length) {
+        if (this._source === "pad") this._stop();
+        return; // wait for the next gamepadconnected event
+      }
+      const visible = this.offsetParent !== null && !document.hidden;
+      let dir = null;
+      for (const pad of pads) {
+        if (this._config.drive) dir = dir || this._padDirection(pad);
+        for (const [idx, action] of Object.entries(PAD_ACTIONS)) {
+          const down = !!(pad.buttons[idx] && pad.buttons[idx].pressed);
+          const id = pad.index + ":" + idx;
+          if (down && !this._padPressed[id] && visible) this._action(action);
+          this._padPressed[id] = down;
+        }
+      }
+      if (visible && dir) this._start(dir, "pad");
+      else if (this._source === "pad") this._stop();
+      this._padFrame = requestAnimationFrame(tick);
+    };
+    this._padFrame = requestAnimationFrame(tick);
+  }
+
+  _padDirection(pad) {
+    for (const [idx, dir] of Object.entries(PAD_DIRS)) {
+      if (pad.buttons[idx] && pad.buttons[idx].pressed) return dir;
+    }
+    const x = pad.axes[0] || 0;
+    const y = pad.axes[1] || 0;
+    if (Math.max(Math.abs(x), Math.abs(y)) < STICK_DEADZONE) return null;
+    if (Math.abs(y) >= Math.abs(x)) return y < 0 ? "forward" : "back";
+    return x < 0 ? "left" : "right";
+  }
+
+  _call(service, data) {
+    if (!this._hass) return;
+    this._hass
+      .callService("vacuum", service, { entity_id: this._config.entity, ...(data || {}) })
+      .catch((err) => console.warn(`${CARD_TAG}:`, err));
+  }
+
+  _drive(dir) {
+    this._call("send_command", { command: "direction", params: { direction: dir } });
+  }
+
+  _action(name) {
+    const a = this._actionMap && this._actionMap[name];
+    if (a) this._call(a.service, a.data);
+  }
+
+  _start(dir, source) {
+    if (this._dir === dir) return;
+    this._stop();
+    this._dir = dir;
+    this._source = source;
+    this._highlight(dir, true);
+    this._drive(dir);
+    this._timer = setInterval(() => this._drive(dir), this._config.repeat_ms);
+  }
+
+  // With a direction, only stop if that direction is the one being driven.
+  _stop(dir) {
+    if (dir && dir !== this._dir) return;
+    if (this._timer) clearInterval(this._timer);
+    this._timer = null;
+    if (this._dir) this._highlight(this._dir, false);
+    this._dir = null;
+    this._source = null;
+  }
+
+  _highlight(dir, on) {
+    const btn = this.shadowRoot && this.shadowRoot.querySelector(`button[data-name="${dir}"]`);
+    if (btn) btn.classList.toggle("active", on);
+  }
+
+  _ignoreKey(e) {
+    if (!this.isConnected || this.offsetParent === null) return true;
+    if (e.ctrlKey || e.altKey || e.metaKey) return true;
+    // Don't steal keys from text fields or open dialogs.
+    const path = e.composedPath ? e.composedPath() : [];
+    return path.some(
+      (el) =>
+        el instanceof HTMLElement &&
+        (el.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) ||
+          el.tagName.startsWith("HA-DIALOG") ||
+          el.tagName === "HA-MORE-INFO-DIALOG")
+    );
+  }
+
+  _keyName(e) {
+    return e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  }
+
+  _keyDown(e) {
+    const key = this._keyName(e);
+    const dir = this._config && this._config.drive ? KEY_TO_DIR[key] : undefined;
+    const action = this._keyMap && this._keyMap[key];
+    if (!dir && !action) return;
+    if (e.shiftKey && !dir) return;
+    if (this._ignoreKey(e)) return;
+    e.preventDefault(); // no page scrolling / button clicks
+    e.stopPropagation(); // keep HA's own a/e/d shortcuts off this page
+    if (e.repeat) return; // our own timer does the repeating
+    if (dir) this._start(dir, "key");
+    else this._action(action);
+  }
+
+  _keyUp(e) {
+    const key = this._keyName(e);
+    const dir = KEY_TO_DIR[key];
+    if (dir) this._stop(dir);
+    if ((dir || (this._keyMap && this._keyMap[key])) && !this._ignoreKey(e)) e.preventDefault();
+  }
+}
+
+if (!customElements.get(CARD_TAG)) {
+  console.info(`%c${CARD_TAG} ${VERSION}`, "font-weight: 600");
+  customElements.define(CARD_TAG, RoboVacRemoteCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: CARD_TAG,
+    name: "RoboVac remote",
+    description: "Hold-to-drive pad, cleaning modes and suction for a Eufy RoboVac, with keyboard and controller support.",
+    documentationURL: "https://github.com/jay-to-the-dee/robovac-remote-card",
+  });
+}
