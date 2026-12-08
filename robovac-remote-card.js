@@ -39,7 +39,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.2.0";
+const VERSION = "1.2.1";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -211,7 +211,6 @@ class RoboVacRemoteCard extends HTMLElement {
     const hints = [];
     if (this._config.drive) hints.push("Hold an arrow (or arrow key) to keep driving.");
     if (fanNames.length) hints.push("Mode and suction are highlighted while cleaning.");
-    if (GAMEPAD_OK) hints.push("Controller: stick or D-pad drives; Cross start, Circle pause, Square locate, Triangle dock.");
 
     this.shadowRoot.innerHTML = `
       <style>
