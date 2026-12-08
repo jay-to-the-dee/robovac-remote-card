@@ -25,9 +25,23 @@
 // Game controller (standard mapping, e.g. PS4/PS5 over Bluetooth): left stick
 // or D-pad drives; Cross/A start, Circle/B pause, Square/X locate,
 // Triangle/Y dock. Browsers only expose controllers on HTTPS pages.
+//
+// The same file also adds two rows ("card features") for Home Assistant's own
+// tile card, so a single vacuum tile can carry the controls:
+//
+//   type: tile
+//   entity: vacuum.robovac
+//   features:
+//     - type: vacuum-commands         # built in: start, pause, dock...
+//       commands: [start_pause, stop, return_home]
+//     - type: custom:robovac-drive-feature   # hold-to-drive arrows
+//     - type: custom:robovac-mode-feature    # auto, edge, small room, spot
+//     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
+const DRIVE_FEATURE_TAG = "robovac-drive-feature";
+const MODE_FEATURE_TAG = "robovac-mode-feature";
 
 const DIRS = {
   forward: { icon: "mdi:arrow-up-bold", label: "Forward", key: "ArrowUp" },
@@ -406,6 +420,183 @@ class RoboVacRemoteCard extends HTMLElement {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Tile card features. Home Assistant gives each one `hass`, `context`
+// ({entity_id}) and `stateObj`, and sizes it with --feature-height etc.
+
+const FEATURE_STYLE = `
+  :host { display: block; }
+  .row { display: flex; gap: var(--feature-button-spacing, 12px); height: var(--feature-height, 42px); }
+  /* Same look as Home Assistant's own control buttons (ha-control-button). */
+  button {
+    position: relative; overflow: hidden; z-index: 0;
+    flex: 1 1 0; min-width: 0; height: 100%; padding: 0; margin: 0;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: none; background: none; cursor: pointer;
+    border-radius: var(--feature-border-radius, var(--ha-border-radius-md, 12px));
+    color: var(--primary-text-color); font: inherit; font-size: 13px;
+    font-weight: var(--ha-font-weight-medium, 500);
+    --mdc-icon-size: 20px;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 180ms ease-in-out;
+  }
+  button::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background-color: var(--disabled-color, #bdbdbd); opacity: 0.2;
+    transition: background-color 180ms ease-in-out, opacity 180ms ease-in-out;
+  }
+  button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--secondary-text-color); }
+  button.active, button.current { color: var(--text-primary-color, #fff); }
+  button.active::before, button.current::before {
+    background-color: var(--feature-color, var(--state-icon-color, var(--primary-color))); opacity: 1;
+  }
+  button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+`;
+
+const featureEntity = (el) =>
+  (el._context && el._context.entity_id) || (el._stateObj && el._stateObj.entity_id);
+
+// Accepts both the (hass, context) and the older (stateObj) signature.
+const featureSupported = (a, b) => {
+  const st = b && b.entity_id ? a && a.states && a.states[b.entity_id] : a;
+  const id = (st && st.entity_id) || (b && b.entity_id) || "";
+  return id.startsWith("vacuum.");
+};
+
+class RoboVacFeatureBase extends HTMLElement {
+  set hass(hass) { this._hass = hass; this._update(); }
+  set context(ctx) { this._context = ctx; this._update(); }
+  set stateObj(st) { this._stateObj = st; this._update(); }
+  _state() {
+    const id = featureEntity(this);
+    return (this._hass && id && this._hass.states[id]) || this._stateObj;
+  }
+  _call(service, data) {
+    const id = featureEntity(this);
+    if (!this._hass || !id) return;
+    this._hass
+      .callService("vacuum", service, { entity_id: id, ...(data || {}) })
+      .catch((err) => console.warn(`${this.localName}:`, err));
+  }
+  _ensureRoot(html) {
+    if (this.shadowRoot) return false;
+    this.attachShadow({ mode: "open" }).innerHTML = `<style>${FEATURE_STYLE}</style>${html}`;
+    return true;
+  }
+  _update() {}
+}
+
+// Hold-to-drive arrows in one row: ← ↑ ↓ →.
+class RoboVacDriveFeature extends RoboVacFeatureBase {
+  static getStubConfig() { return { type: `custom:${DRIVE_FEATURE_TAG}` }; }
+
+  setConfig(config) {
+    if (!config) throw new Error("Invalid configuration");
+    this._config = { repeat_ms: 400, ...config };
+    this._render();
+  }
+
+  _render() {
+    const order = ["left", "forward", "back", "right"];
+    this._ensureRoot(`<div class="row">${order
+      .map((d) => `<button data-dir="${d}" title="${DIRS[d].label} (hold)" aria-label="${DIRS[d].label}"><ha-icon icon="${DIRS[d].icon}"></ha-icon></button>`)
+      .join("")}</div>`);
+    this.shadowRoot.querySelectorAll("button").forEach((btn) => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener("contextmenu", (e) => e.preventDefault());
+      btn.addEventListener("click", (e) => e.stopPropagation());
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
+        this._start(dir);
+      });
+      for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        btn.addEventListener(ev, () => this._stop(dir));
+      }
+      // Keyboard users: Enter/Space on a focused arrow drives while held.
+      btn.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) this._start(dir);
+      });
+      btn.addEventListener("keyup", (e) => {
+        if (e.key === "Enter" || e.key === " ") this._stop(dir);
+      });
+    });
+  }
+
+  disconnectedCallback() { this._stop(); }
+
+  _start(dir) {
+    if (this._dir === dir) return;
+    this._stop();
+    this._dir = dir;
+    this._mark(dir, true);
+    const send = () => this._call("send_command", { command: "direction", params: { direction: dir } });
+    send();
+    this._timer = setInterval(send, (this._config && this._config.repeat_ms) || 400);
+  }
+
+  _stop(dir) {
+    if (dir && dir !== this._dir) return;
+    if (this._timer) clearInterval(this._timer);
+    this._timer = null;
+    if (this._dir) this._mark(this._dir, false);
+    this._dir = null;
+  }
+
+  _mark(dir, on) {
+    const btn = this.shadowRoot && this.shadowRoot.querySelector(`button[data-dir="${dir}"]`);
+    if (btn) btn.classList.toggle("active", on);
+  }
+}
+
+// Cleaning mode buttons in one row; the current mode is highlighted.
+class RoboVacModeFeature extends RoboVacFeatureBase {
+  static getStubConfig() { return { type: `custom:${MODE_FEATURE_TAG}` }; }
+
+  setConfig(config) {
+    if (!config) throw new Error("Invalid configuration");
+    const modes = config.modes || DEFAULT_MODES;
+    const unknown = modes.filter((m) => !MODE_DEFS[m]);
+    if (unknown.length) throw new Error(`Unknown mode(s): ${unknown.join(", ")}`);
+    this._config = { labels: false, ...config, modes };
+    if (this.shadowRoot) this.shadowRoot.innerHTML = "";
+    this._render();
+  }
+
+  _render() {
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    const { modes, labels } = this._config;
+    this.shadowRoot.innerHTML = `<style>${FEATURE_STYLE}</style><div class="row">${modes
+      .map((m) => {
+        const d = MODE_DEFS[m];
+        return `<button data-mode="${m}" title="${d.label}" aria-label="${d.label}"><ha-icon icon="${d.icon}"></ha-icon>${labels ? `<span>${esc(d.label)}</span>` : ""}</button>`;
+      })
+      .join("")}</div>`;
+    this.shadowRoot.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const d = MODE_DEFS[btn.dataset.mode];
+        this._call(d.service, d.data);
+      });
+    });
+    this._update();
+  }
+
+  _update() {
+    if (!this.shadowRoot || !this._config) return;
+    const st = this._state();
+    const mode = norm(st && st.attributes && st.attributes.mode);
+    this.shadowRoot.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("current", MODE_DEFS[btn.dataset.mode].mode === mode);
+    });
+  }
+}
+
 if (!customElements.get(CARD_TAG)) {
   console.info(`%c${CARD_TAG} ${VERSION}`, "font-weight: 600");
   customElements.define(CARD_TAG, RoboVacRemoteCard);
@@ -416,4 +607,14 @@ if (!customElements.get(CARD_TAG)) {
     description: "Hold-to-drive pad, cleaning modes and suction for a Eufy RoboVac, with keyboard and controller support.",
     documentationURL: "https://github.com/jay-to-the-dee/robovac-remote-card",
   });
+}
+
+if (!customElements.get(DRIVE_FEATURE_TAG)) {
+  customElements.define(DRIVE_FEATURE_TAG, RoboVacDriveFeature);
+  customElements.define(MODE_FEATURE_TAG, RoboVacModeFeature);
+  window.customCardFeatures = window.customCardFeatures || [];
+  window.customCardFeatures.push(
+    { type: DRIVE_FEATURE_TAG, name: "RoboVac drive", supported: featureSupported, configurable: false },
+    { type: MODE_FEATURE_TAG, name: "RoboVac cleaning mode", supported: featureSupported, configurable: false }
+  );
 }

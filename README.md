@@ -3,6 +3,9 @@
 A Home Assistant dashboard card for driving a Eufy RoboVac by hand and switching its
 cleaning mode and suction. It works with touch, mouse, keyboard and game controllers.
 
+It also adds **drive** and **cleaning mode** rows to Home Assistant's own tile card, so
+one vacuum tile can carry all the controls (see [Tile card rows](#tile-card-rows)).
+
 It's made for the [Eufy RoboVac integration](https://github.com/damacus/robovac)
 (`damacus/robovac`).
 
@@ -54,6 +57,45 @@ entity: vacuum.robovac
 | `repeat_ms` | `400` | How often a held arrow re-sends its direction, in milliseconds. |
 | `modes` | `[auto, edge, small_room, spot]` | Cleaning mode buttons, in order. Leave out modes your model doesn't support. |
 | `fan_speeds` | the entity's `fan_speed_list` | Suction buttons. "No suction" is left out by default. |
+
+## Tile card rows
+
+The same file adds two rows ("features") for Home Assistant's built-in **tile card**:
+
+- **RoboVac drive**: ← ↑ ↓ → arrows. Press and hold to keep driving, as on the full
+  card. A focused arrow also drives while Enter or Space is held.
+- **RoboVac cleaning mode**: Auto, Edge, Small room and Spot. The current mode is
+  highlighted while cleaning.
+
+Combined with Home Assistant's own rows, one tile can have everything, and tapping the
+tile still opens Home Assistant's vacuum dialog:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/tile-dark.png">
+  <img alt="A Home Assistant tile card for a vacuum with rows for start/stop/spot/locate/dock, drive arrows, cleaning modes and suction" src="images/tile-light.png" width="260">
+</picture>
+
+```yaml
+type: tile
+entity: vacuum.robovac
+features:
+  - type: vacuum-commands
+    commands: [start_pause, stop, clean_spot, locate, return_home]
+  - type: custom:robovac-drive-feature
+  - type: custom:robovac-mode-feature
+  - type: vacuum-fan-speed
+```
+
+In the tile card editor they're listed under **Add feature** as **RoboVac drive** and
+**RoboVac cleaning mode**.
+
+| Row | Option | Default | Description |
+|---|---|---|---|
+| `robovac-drive-feature` | `repeat_ms` | `400` | How often a held arrow re-sends its direction. |
+| `robovac-mode-feature` | `modes` | `[auto, edge, small_room, spot]` | Which modes to show, in order. |
+| `robovac-mode-feature` | `labels` | `false` | Show the mode names next to the icons. |
+
+Keyboard shortcuts and game controllers are only on the full card.
 
 ## Using it
 
