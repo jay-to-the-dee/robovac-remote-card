@@ -123,10 +123,23 @@ Keyboard shortcuts and game controllers are only on the full card.
 
   On the page showing the card, A, E and D are used by the card instead of Home
   Assistant's own shortcuts for those keys.
-- **Game controller** (e.g. a PS4/PS5 controller paired over Bluetooth): the left
-  stick or D-pad drives; Cross starts, Circle pauses, Square locates and Triangle
-  docks. Browsers only let web pages use controllers over HTTPS, so Home Assistant
-  needs to be reached over HTTPS for this.
+- **Game controller** (PlayStation or Xbox over Bluetooth or USB, or anything else the
+  browser recognises; a Steam Controller usually appears as an Xbox controller while
+  Steam is running):
+
+  | Button | Action |
+  |---|---|
+  | Left stick or D-pad | Drive (hold) |
+  | Start / Options / Menu | Start, or pause while cleaning |
+  | Select / Share / View | Dock |
+  | Bottom face button (Cross / A) | Start |
+  | Right face button (Circle / B) | Pause |
+  | Left face button (Square / X) | Locate |
+  | Top face button (Triangle / Y) | Dock |
+
+  Press any button after the page opens: browsers only reveal a controller to a page
+  once it has been used. They also only let web pages use controllers over HTTPS, so
+  Home Assistant needs to be reached over HTTPS for this.
 - While cleaning, the current mode and suction are highlighted. Some models only report
   them while cleaning.
 

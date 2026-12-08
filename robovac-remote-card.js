@@ -22,9 +22,11 @@
 // A, E and D replace Home Assistant's own shortcuts for those keys, but only
 // on the page showing this card.
 //
-// Game controller (standard mapping, e.g. PS4/PS5 over Bluetooth): left stick
-// or D-pad drives; Cross/A start, Circle/B pause, Square/X locate,
-// Triangle/Y dock. Browsers only expose controllers on HTTPS pages.
+// Game controller (PlayStation, Xbox, or anything the browser maps to the
+// standard layout): left stick or D-pad drives; Start/Options/Menu starts or
+// pauses; Select/Share/View docks; face buttons by position: bottom
+// (Cross/A) start, right (Circle/B) pause, left (Square/X) locate, top
+// (Triangle/Y) dock. Browsers only expose controllers on HTTPS pages.
 //
 // The same file also adds two rows ("card features") for Home Assistant's own
 // tile card, so a single vacuum tile can carry the controls:
@@ -39,7 +41,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -79,7 +81,8 @@ const PAD = [
 
 // Standard Gamepad mapping: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
 // 12-15 D-pad up/down/left/right.
-const PAD_ACTIONS = { 0: "start", 1: "pause", 2: "locate", 3: "dock" };
+// 8 Select/Share/View, 9 Start/Options/Menu.
+const PAD_ACTIONS = { 0: "start", 1: "pause", 2: "locate", 3: "dock", 8: "dock", 9: "start_pause" };
 const PAD_DIRS = { 12: "forward", 13: "back", 14: "left", 15: "right" };
 const STICK_DEADZONE = 0.5;
 const GAMEPAD_OK = (() => {
@@ -345,6 +348,10 @@ class RoboVacRemoteCard extends HTMLElement {
   }
 
   _action(name) {
+    if (name === "start_pause") {
+      const st = this._stateObj();
+      name = st && st.state === "cleaning" ? "pause" : "start";
+    }
     const a = this._actionMap && this._actionMap[name];
     if (a) this._call(a.service, a.data);
   }
