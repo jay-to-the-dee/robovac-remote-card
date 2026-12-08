@@ -27,6 +27,8 @@
 // start or pause; Triangle/Y steps to the next cleaning mode; Circle/B steps
 // to the next suction; Square/X locates; Select/Share/View docks.
 // Browsers only expose controllers on HTTPS pages.
+// If the vacuum reports an error while the card is on screen, the controller
+// rumbles twice and the phone vibrates (if "Vibrate" is on in the HA profile).
 //
 // The same file also adds two rows ("card features") for Home Assistant's own
 // tile card, so a single vacuum tile can carry the controls:
@@ -41,7 +43,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -123,6 +125,47 @@ class RoboVacRemoteCard extends HTMLElement {
     // Suction buttons come from the entity, so render again once it is known.
     if (this._fanKey() !== this._renderedFans) this._render();
     else this._showCurrent();
+    const st = this._stateObj();
+    const state = st && st.state;
+    if (this._lastState !== undefined && state === "error" && this._lastState !== "error") this._buzz();
+    this._lastState = state;
+  }
+
+  // The vacuum just reported an error: a short double rumble on any connected
+  // game controller, and a "failure" haptic on the phone. Only while the card
+  // is on screen.
+  _buzz() {
+    if (!this.isConnected || this.offsetParent === null || document.hidden) return;
+    if (GAMEPAD_OK) {
+      let pads = [];
+      try {
+        pads = Array.from(navigator.getGamepads()).filter(Boolean);
+      } catch (e) {
+        pads = [];
+      }
+      const pulse = () => {
+        for (const pad of pads) {
+          try {
+            if (pad.vibrationActuator && pad.vibrationActuator.playEffect) {
+              pad.vibrationActuator
+                .playEffect("dual-rumble", { startDelay: 0, duration: 120, weakMagnitude: 0.5, strongMagnitude: 0.9 })
+                .catch(() => {});
+            } else if (pad.hapticActuators && pad.hapticActuators[0]) {
+              pad.hapticActuators[0].pulse(0.9, 120);
+            }
+          } catch (e) {
+            // no rumble on this controller
+          }
+        }
+      };
+      if (pads.length) {
+        pulse();
+        setTimeout(pulse, 240);
+      }
+    }
+    // Home Assistant turns this into a phone vibration: through the app, or the
+    // browser's Vibration API, as long as "Vibrate" is on in the user's profile.
+    window.dispatchEvent(new CustomEvent("haptic", { detail: "failure" }));
   }
 
   getCardSize() {

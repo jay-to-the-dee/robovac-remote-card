@@ -138,9 +138,14 @@ Keyboard shortcuts and game controllers are only on the full card.
 
   The selected mode and suction light up on the card straight away.
 
+  If the vacuum reports an error while the card is on screen, the controller gives a
+  short double rumble (Chrome and Edge support controller rumble).
+
   Press any button after the page opens: browsers only reveal a controller to a page
   once it has been used. They also only let web pages use controllers over HTTPS, so
   Home Assistant needs to be reached over HTTPS for this.
+- **Errors:** if the vacuum reports an error while the card is on screen, the phone
+  vibrates briefly (if **Vibrate** is on in your Home Assistant profile).
 - While cleaning, the current mode and suction are highlighted. Some models only report
   them while cleaning.
 
