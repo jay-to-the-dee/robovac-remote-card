@@ -30,7 +30,8 @@
 // Game controller (PlayStation, Xbox, or anything the browser maps to the
 // standard layout): left stick or D-pad drives; Cross/A and Start/Options/Menu
 // start or pause; Triangle/Y steps to the next cleaning mode; Circle/B steps
-// to the next suction; Square/X locates; Select/Share/View docks.
+// to the next suction; Square/X locates; Select/Share/View docks; L1/LB auto,
+// R1/RB spot, L2/LT edge, R2/RT small room.
 // Browsers only expose controllers on HTTPS pages.
 // If the vacuum reports an error while the card is on screen, the controller
 // rumbles twice and the phone vibrates (if "Vibrate" is on in the HA profile).
@@ -48,7 +49,7 @@
 //     - type: vacuum-fan-speed        # built in: suction
 
 const CARD_TAG = "robovac-remote-card";
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const DRIVE_FEATURE_TAG = "robovac-drive-feature";
 const MODE_FEATURE_TAG = "robovac-mode-feature";
 
@@ -86,11 +87,14 @@ const PAD = [
   null, ["dir", "back"], ["action", "dock"],
 ];
 
-// Standard Gamepad mapping: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
+// Standard Gamepad layout: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
+// 4 L1/LB, 5 R1/RB, 6 L2/LT, 7 R2/RT, 8 Select/Share/View, 9 Start/Options/Menu,
 // 12-15 D-pad up/down/left/right.
-// Standard layout: 0 Cross/A, 1 Circle/B, 2 Square/X, 3 Triangle/Y,
-// 8 Select/Share/View, 9 Start/Options/Menu.
-const PAD_ACTIONS = { 0: "start_pause", 1: "next_fan", 2: "locate", 3: "next_mode", 8: "dock", 9: "start_pause" };
+const PAD_ACTIONS = {
+  0: "start_pause", 1: "next_fan", 2: "locate", 3: "next_mode",
+  4: "auto", 5: "spot", 6: "edge", 7: "small_room",
+  8: "dock", 9: "start_pause",
+};
 // A mode or suction choice is shown (and stepped on from) for this long,
 // until the vacuum reports it. Some models only report mode and
 // suction while cleaning.

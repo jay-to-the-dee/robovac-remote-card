@@ -135,6 +135,8 @@ Keyboard shortcuts and game controllers are only on the full card.
   | Left stick or D-pad | Drive (hold) |
   | Cross / A, or Start / Options / Menu | Start, or pause while cleaning |
   | Triangle / Y | Next cleaning mode |
+  | L1 / LB, R1 / RB | Auto, Spot |
+  | L2 / LT, R2 / RT | Edge, Small room |
   | Circle / B | Next suction level |
   | Square / X | Locate |
   | Select / Share / View | Dock |
